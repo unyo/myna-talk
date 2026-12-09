@@ -1,6 +1,7 @@
 """Split recordings into individual calls with a simple energy detector."""
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,8 +26,16 @@ class Call:
 
 
 def load(path: str | Path, sr: int = SR) -> np.ndarray:
-    y, _ = librosa.load(str(path), sr=sr, mono=True)
-    return y
+    try:
+        y, _ = librosa.load(str(path), sr=sr, mono=True)
+        return y
+    except Exception:
+        # Browser recordings (webm/opus, m4a) need ffmpeg to decode.
+        out = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le",
+             "-ac", "1", "-ar", str(sr), "-"],
+            capture_output=True, check=True).stdout
+        return np.frombuffer(out, dtype=np.float32).copy()
 
 
 def bandpass_energy(y: np.ndarray, sr: int = SR, hop: int = 256) -> np.ndarray:

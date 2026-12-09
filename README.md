@@ -1,13 +1,14 @@
 # myna-talk
 
-Find the call types in myna bird recordings (common myna, jungle myna, crested myna, hill myna), publish them as a listenable web page, and plan careful playback experiments.
+Find the call types in recordings of Hawaii's mynas (common myna, *Acridotheres tristis*; jungle, crested and hill mynas are supported too), publish them as a listenable web page, and plan careful playback experiments.
 
 ## Pipeline
 
-1. `mynatalk fetch --species common` downloads Xeno-canto recordings. It needs a free API key in `XC_API_KEY`.
-2. `mynatalk analyze data/common` splits recordings into calls, embeds them, and clusters them into candidate call types. Short example clips per type go in `results/exemplars/`.
-3. `mynatalk site` builds `docs/` as a static soundboard: one card per call type with clickable, keyboard-mapped pads, and credit for each recording. To name types after listening, add a `labels.json` such as `{"0": "alarm rasp"}`. Cluster numbers can change when the input recordings change.
-4. `mynatalk plan --stimuli S --controls C` writes a randomized trial plan with silence and other-species controls.
+1. `mynatalk fetch --species common --loc Hawaii` downloads Xeno-canto recordings made in Hawaii (11 as of Dec 2026). It needs a free API key in `XC_API_KEY`. Leave out `--loc` to get all locations.
+2. `mynatalk add FILE --recordist NAME --location PLACE` adds your own recording to `recordings/`, CC BY 4.0 by default. See [recordings/README.md](recordings/README.md).
+3. `mynatalk analyze data/common recordings --min-cluster-size 5` splits recordings into calls, embeds them, and clusters them into candidate call types. Short example clips per type go in `results/exemplars/`.
+4. `mynatalk site` builds `docs/` as a static soundboard: one card per call type with clickable, keyboard-mapped pads, and credit for each recording. Its Record button records your mic while you play clips, then saves the audio and a cues file of when each clip played, ready for `mynatalk add`. To name types after listening, add a `labels.json` such as `{"0": "alarm rasp"}`. Cluster numbers can change when the input recordings change.
+5. `mynatalk plan --stimuli S --controls C` writes a randomized trial plan with silence and other-species controls.
 
 ## Publishing to GitHub Pages
 

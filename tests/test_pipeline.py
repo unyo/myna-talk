@@ -66,3 +66,23 @@ def test_license_filter():
     assert license_ok("//creativecommons.org/licenses/by/4.0/")
     assert not license_ok("//creativecommons.org/licenses/by-nc-nd/4.0/")
     assert not license_ok("")
+
+
+def test_add_recording(tmp_path):
+    import csv, json
+    import soundfile as sf
+    from mynatalk.contrib import add_recording, parse_cues
+    from mynatalk.site import _licenses
+    src = tmp_path / "rec.wav"
+    sf.write(str(src), np.zeros(SR), SR)
+    cues = tmp_path / "rec.cues.json"
+    cues.write_text(json.dumps({"cues": [{"t": 3.5, "type": 2}, {"t": 40, "type": 0}]}))
+    d = tmp_path / "recordings"
+    dest = add_recording(src, "Me", "Kaneohe, Hawaii", date="2026-12-09",
+                         kind="response", cues=cues, dir=d)
+    assert dest.name == "2026-12-09_rec.wav" and dest.exists()
+    row = next(csv.DictReader(open(d / "metadata.csv")))
+    assert row["license"] == "https://creativecommons.org/licenses/by/4.0/"
+    assert parse_cues(row["cues"]) == [(3.5, 2), (40.0, 0)]
+    lic = _licenses([tmp_path / "missing.csv", d / "metadata.csv"])
+    assert lic["2026-12-09_rec.wav"]["recordist"] == "Me"

@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, analyze, plan."""
+"""Command line entry point: fetch, add, analyze, plan, site."""
 from __future__ import annotations
 
 import argparse
@@ -16,15 +16,16 @@ from .fetch import download
 from .playback import plan_trials, write_plan
 from .segment import SR, segment_file
 
-AUDIO = (".mp3", ".wav", ".flac", ".ogg")
+AUDIO = (".mp3", ".wav", ".flac", ".ogg", ".webm", ".m4a", ".opus")
 
 
 def cmd_fetch(a):
-    print(download(a.species, a.out, limit=a.limit))
+    print(download(a.species, a.out, limit=a.limit, loc=a.loc))
 
 
 def cmd_analyze(a):
-    files = sorted(p for p in Path(a.audio).rglob("*") if p.suffix.lower() in AUDIO)
+    files = sorted(p for d in a.audio for p in Path(d).rglob("*")
+                   if p.suffix.lower() in AUDIO)
     calls = []
     for f in files:
         calls.extend(segment_file(f))
@@ -58,6 +59,12 @@ def cmd_analyze(a):
     print(f"Listen to {out / 'exemplars'} and name each type before any playback.")
 
 
+def cmd_add(a):
+    from .contrib import add_recording
+    print(add_recording(a.file, a.recordist, a.location, a.license, a.date,
+                        a.kind, a.cues, a.notes, a.dir))
+
+
 def cmd_plan(a):
     stim = sorted(str(p) for p in Path(a.stimuli).glob("*.wav"))
     ctrl = sorted(str(p) for p in Path(a.controls).glob("*.wav"))
@@ -80,14 +87,29 @@ def main(argv=None):
     f.add_argument("--species", choices=SPECIES, default="common")
     f.add_argument("--out", default="data")
     f.add_argument("--limit", type=int)
+    f.add_argument("--loc", help='only recordings whose location matches, e.g. "Hawaii"')
     f.set_defaults(fn=cmd_fetch)
 
     an = sub.add_parser("analyze", help="segment, embed, cluster")
-    an.add_argument("audio")
+    an.add_argument("audio", nargs="+", help="one or more folders of audio")
     an.add_argument("--out", default="results")
     an.add_argument("--embedder", default="mel")
     an.add_argument("--min-cluster-size", type=int, default=8)
     an.set_defaults(fn=cmd_analyze)
+
+    ad = sub.add_parser("add", help="add your own recording to recordings/")
+    ad.add_argument("file")
+    ad.add_argument("--recordist", required=True)
+    ad.add_argument("--location", required=True, help='e.g. "Kaneohe, Oahu, Hawaii"')
+    ad.add_argument("--license", default="cc-by",
+                    help="cc0, cc-by, cc-by-sa, cc-by-nc, cc-by-nc-sa, or a license URL")
+    ad.add_argument("--date", help="YYYY-MM-DD; defaults to today")
+    ad.add_argument("--kind", choices=["spontaneous", "response"], default="spontaneous",
+                    help="response = recorded right after playing a clip")
+    ad.add_argument("--cues", help="cues .json saved by the soundboard's recorder")
+    ad.add_argument("--notes", default="")
+    ad.add_argument("--dir", default="recordings")
+    ad.set_defaults(fn=cmd_add)
 
     pl = sub.add_parser("plan", help="randomized playback trial plan")
     pl.add_argument("--stimuli", required=True)
@@ -98,9 +120,10 @@ def main(argv=None):
 
     s = sub.add_parser("site", help="build a static page for GitHub Pages")
     s.add_argument("--results", default="results")
-    s.add_argument("--licenses", default="data/common/licenses.csv")
+    s.add_argument("--licenses", nargs="+",
+                   default=["data/common/licenses.csv", "recordings/metadata.csv"])
     s.add_argument("--out", default="docs")
-    s.add_argument("--title", default="Myna call types")
+    s.add_argument("--title", default="Hawaii myna call types")
     s.add_argument("--labels", default="labels.json",
                    help='optional JSON naming types, e.g. {"0": "alarm"}')
     s.set_defaults(fn=cmd_site)

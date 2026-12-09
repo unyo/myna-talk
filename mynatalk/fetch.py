@@ -18,13 +18,17 @@ from . import SPECIES
 API = "https://xeno-canto.org/api/3/recordings"
 
 
-def search(species: str, key: str, max_pages: int = 20) -> list[dict]:
+def search(species: str, key: str, max_pages: int = 20,
+           loc: str | None = None) -> list[dict]:
     genus, sp = SPECIES[species]
+    query = f"gen:{genus} sp:{sp}"
+    if loc:
+        query += f' loc:"{loc}"'
     recs: list[dict] = []
     for page in range(1, max_pages + 1):
         r = requests.get(
             API,
-            params={"query": f"gen:{genus} sp:{sp}", "key": key, "page": page},
+            params={"query": query, "key": key, "page": page},
             timeout=30,
         )
         r.raise_for_status()
@@ -37,13 +41,13 @@ def search(species: str, key: str, max_pages: int = 20) -> list[dict]:
 
 
 def download(species: str, out_dir: str | Path, key: str | None = None,
-             limit: int | None = None) -> Path:
+             limit: int | None = None, loc: str | None = None) -> Path:
     key = key or os.environ.get("XC_API_KEY")
     if not key:
         raise SystemExit("Set XC_API_KEY (free key from xeno-canto.org/account)")
     out = Path(out_dir) / species
     out.mkdir(parents=True, exist_ok=True)
-    recs = search(species, key)
+    recs = search(species, key, loc=loc)
     if limit:
         recs = recs[:limit]
 

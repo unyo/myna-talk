@@ -30,12 +30,12 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: data
-          key: xc-common-v1
+          key: xc-common-hawaii-v1
       - name: Fetch recordings
         env:
           XC_API_KEY: ${{ secrets.XC_API_KEY }}
-        run: mynatalk fetch --species common --limit 60
-      - run: mynatalk analyze data/common --out results
+        run: mynatalk fetch --species common --loc Hawaii
+      - run: mynatalk analyze data/common recordings --out results --min-cluster-size 5
       - run: mynatalk site
       - uses: actions/upload-pages-artifact@v3
         with:
