@@ -1,0 +1,113 @@
+"""Command line entry point: fetch, analyze, plan."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from collections import Counter
+from pathlib import Path
+
+import soundfile as sf
+
+from . import SPECIES
+from .cluster import cluster_calls, exemplars
+from .embed import embed
+from .fetch import download
+from .playback import plan_trials, write_plan
+from .segment import SR, segment_file
+
+AUDIO = (".mp3", ".wav", ".flac", ".ogg")
+
+
+def cmd_fetch(a):
+    print(download(a.species, a.out, limit=a.limit))
+
+
+def cmd_analyze(a):
+    files = sorted(p for p in Path(a.audio).rglob("*") if p.suffix.lower() in AUDIO)
+    calls = []
+    for f in files:
+        calls.extend(segment_file(f))
+    print(f"{len(files)} files -> {len(calls)} calls")
+    if len(calls) < a.min_cluster_size * 2:
+        raise SystemExit("Not enough calls to cluster; fetch more audio")
+
+    X = embed(calls, a.embedder)
+    labels = cluster_calls(X, a.min_cluster_size)
+    out = Path(a.out)
+    (out / "exemplars").mkdir(parents=True, exist_ok=True)
+
+    with open(out / "calls.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["file", "start", "end", "cluster"])
+        for c, lab in zip(calls, labels):
+            w.writerow([c.file, f"{c.start:.3f}", f"{c.end:.3f}", int(lab)])
+
+    manifest = []
+    for lab, idxs in exemplars(X, labels).items():
+        for rank, i in enumerate(idxs):
+            name = f"type{lab:02d}_{rank}.wav"
+            sf.write(str(out / "exemplars" / name), calls[i].audio, SR)
+            manifest.append({"cluster": lab, "audio": name, "source": calls[i].file,
+                             "start": round(calls[i].start, 3),
+                             "duration": round(calls[i].duration, 3)})
+    (out / "exemplars.json").write_text(json.dumps(manifest, indent=1))
+
+    counts = Counter(int(x) for x in labels)
+    print("call types (cluster: size):", dict(sorted(counts.items())))
+    print(f"Listen to {out / 'exemplars'} and name each type before any playback.")
+
+
+def cmd_plan(a):
+    stim = sorted(str(p) for p in Path(a.stimuli).glob("*.wav"))
+    ctrl = sorted(str(p) for p in Path(a.controls).glob("*.wav"))
+    if not stim or not ctrl:
+        raise SystemExit("Need .wav files in both --stimuli and --controls")
+    write_plan(plan_trials(stim, ctrl, a.n), a.out)
+    print(f"wrote {a.out}")
+
+
+def cmd_site(a):
+    from .site import build_site
+    print(build_site(a.results, a.licenses, a.out, a.title, a.labels))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="mynatalk")
+    sub = p.add_subparsers(required=True)
+
+    f = sub.add_parser("fetch", help="download recordings from Xeno-canto")
+    f.add_argument("--species", choices=SPECIES, default="common")
+    f.add_argument("--out", default="data")
+    f.add_argument("--limit", type=int)
+    f.set_defaults(fn=cmd_fetch)
+
+    an = sub.add_parser("analyze", help="segment, embed, cluster")
+    an.add_argument("audio")
+    an.add_argument("--out", default="results")
+    an.add_argument("--embedder", default="mel")
+    an.add_argument("--min-cluster-size", type=int, default=8)
+    an.set_defaults(fn=cmd_analyze)
+
+    pl = sub.add_parser("plan", help="randomized playback trial plan")
+    pl.add_argument("--stimuli", required=True)
+    pl.add_argument("--controls", required=True)
+    pl.add_argument("--n", type=int, default=10)
+    pl.add_argument("--out", default="trials.csv")
+    pl.set_defaults(fn=cmd_plan)
+
+    s = sub.add_parser("site", help="build a static page for GitHub Pages")
+    s.add_argument("--results", default="results")
+    s.add_argument("--licenses", default="data/common/licenses.csv")
+    s.add_argument("--out", default="docs")
+    s.add_argument("--title", default="Myna call types")
+    s.add_argument("--labels", default="labels.json",
+                   help='optional JSON naming types, e.g. {"0": "alarm"}')
+    s.set_defaults(fn=cmd_site)
+
+    a = p.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

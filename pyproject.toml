@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mynatalk"
+version = "0.1.0"
+description = "Unsupervised call-type discovery and playback experiments for myna birds"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "scipy",
+  "scikit-learn>=1.3",
+  "librosa",
+  "soundfile",
+  "requests",
+]
+
+[project.optional-dependencies]
+umap = ["umap-learn"]
+dev = ["pytest"]
+
+[project.scripts]
+mynatalk = "mynatalk.cli:main"
+
+[tool.setuptools]
+packages = ["mynatalk"]

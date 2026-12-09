@@ -1,0 +1,52 @@
+name: Build and deploy site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y libsndfile1 ffmpeg
+      - run: pip install -e .
+      # Keep downloaded recordings between runs so pushes don't re-fetch
+      # everything from Xeno-canto. Bump the key suffix to force a re-fetch.
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: xc-common-v1
+      - name: Fetch recordings
+        env:
+          XC_API_KEY: ${{ secrets.XC_API_KEY }}
+        run: mynatalk fetch --species common --limit 60
+      - run: mynatalk analyze data/common --out results
+      - run: mynatalk site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
