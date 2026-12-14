@@ -1,7 +1,7 @@
 """Add your own recordings to the dataset in recordings/.
 
-Each recording is copied into recordings/ and gets a row in
-recordings/metadata.csv with who recorded it, where, and under which license.
+Each recording is copied into recordings/<species>/ and gets a row in
+recordings/<species>/metadata.csv with who recorded it, where, and under which license.
 The default license is CC BY 4.0, so others can reuse the recordings with
 credit. Files recorded with the soundboard's recorder come with a cues file
 that lists when each clip was played, so responses can be scored later.
@@ -32,18 +32,19 @@ def _cues(path: str | Path | None) -> str:
     return ";".join(f"{c['t']:.2f}:{c['type']}" for c in data.get("cues", []))
 
 
-def parse_cues(s: str) -> list[tuple[float, int]]:
+def parse_cues(s: str) -> list[tuple[float, str]]:
+    """'3.50:common-2;40.00:waxbill-0' -> [(3.5, 'common-2'), (40.0, 'waxbill-0')]"""
     out = []
     for part in filter(None, (s or "").split(";")):
-        t, typ = part.split(":")
-        out.append((float(t), int(typ)))
+        t, typ = part.split(":", 1)
+        out.append((float(t), typ))
     return out
 
 
 def add_recording(file: str | Path, recordist: str, location: str,
                   license: str = "cc-by", date: str | None = None,
                   kind: str = "spontaneous", cues: str | Path | None = None,
-                  notes: str = "", dir: str | Path = "recordings") -> Path:
+                  notes: str = "", dir: str | Path = "recordings/common") -> Path:
     src = Path(file)
     if not src.exists():
         raise SystemExit(f"No such file: {src}")

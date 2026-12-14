@@ -17,6 +17,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Species to fetch, analyze and show, as named in mynatalk/__init__.py
+      SPECIES: common waxbill
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,13 +33,19 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: data
-          key: xc-common-hawaii-v1
-      - name: Fetch recordings
+          key: xc-hawaii-${{ hashFiles('mynatalk/__init__.py') }}-v1
+          restore-keys: xc-hawaii-
+      - name: Fetch Hawaii recordings
         env:
           XC_API_KEY: ${{ secrets.XC_API_KEY }}
-        run: mynatalk fetch --species common --loc Hawaii
-      - run: mynatalk analyze data/common recordings --out results --min-cluster-size 5
-      - run: mynatalk site
+        run: for sp in $SPECIES; do mynatalk fetch --species $sp --loc Hawaii; done
+      - name: Find call types
+        run: |
+          for sp in $SPECIES; do
+            mynatalk analyze data/$sp recordings/$sp --species $sp \
+              --out results/$sp --min-cluster-size 5
+          done
+      - run: mynatalk site --species $SPECIES
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs

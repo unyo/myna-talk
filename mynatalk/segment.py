@@ -9,7 +9,7 @@ import librosa
 import numpy as np
 
 SR = 22050
-# Myna vocalizations sit roughly between 0.5 and 8 kHz.
+# Default band; myna vocalizations sit roughly between 0.5 and 8 kHz.
 BAND = (500, 8000)
 
 
@@ -38,18 +38,20 @@ def load(path: str | Path, sr: int = SR) -> np.ndarray:
         return np.frombuffer(out, dtype=np.float32).copy()
 
 
-def bandpass_energy(y: np.ndarray, sr: int = SR, hop: int = 256) -> np.ndarray:
+def bandpass_energy(y: np.ndarray, sr: int = SR, hop: int = 256,
+                    band: tuple[int, int] = BAND) -> np.ndarray:
     S = np.abs(librosa.stft(y, n_fft=1024, hop_length=hop)) ** 2
     freqs = librosa.fft_frequencies(sr=sr, n_fft=1024)
-    mask = (freqs >= BAND[0]) & (freqs <= BAND[1])
+    mask = (freqs >= band[0]) & (freqs <= band[1])
     return S[mask].sum(axis=0)
 
 
 def segment(y: np.ndarray, sr: int = SR, hop: int = 256, min_dur: float = 0.08,
             max_dur: float = 3.0, merge_gap: float = 0.05,
-            thresh_db: float = 12.0, file: str = "") -> list[Call]:
+            thresh_db: float = 12.0, file: str = "",
+            band: tuple[int, int] = BAND) -> list[Call]:
     """Return calls whose band energy exceeds the noise floor by thresh_db."""
-    e = bandpass_energy(y, sr, hop)
+    e = bandpass_energy(y, sr, hop, band)
     db = 10 * np.log10(e + 1e-12)
     floor = np.percentile(db, 20)
     active = db > floor + thresh_db

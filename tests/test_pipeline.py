@@ -76,13 +76,27 @@ def test_add_recording(tmp_path):
     src = tmp_path / "rec.wav"
     sf.write(str(src), np.zeros(SR), SR)
     cues = tmp_path / "rec.cues.json"
-    cues.write_text(json.dumps({"cues": [{"t": 3.5, "type": 2}, {"t": 40, "type": 0}]}))
+    cues.write_text(json.dumps({"cues": [{"t": 3.5, "type": "common-2"}, {"t": 40, "type": "waxbill-0"}]}))
     d = tmp_path / "recordings"
     dest = add_recording(src, "Me", "Kaneohe, Hawaii", date="2026-12-09",
                          kind="response", cues=cues, dir=d)
     assert dest.name == "2026-12-09_rec.wav" and dest.exists()
     row = next(csv.DictReader(open(d / "metadata.csv")))
     assert row["license"] == "https://creativecommons.org/licenses/by/4.0/"
-    assert parse_cues(row["cues"]) == [(3.5, 2), (40.0, 0)]
+    assert parse_cues(row["cues"]) == [(3.5, "common-2"), (40.0, "waxbill-0")]
     lic = _licenses([tmp_path / "missing.csv", d / "metadata.csv"])
     assert lic["2026-12-09_rec.wav"]["recordist"] == "Me"
+
+
+def test_band_changes_what_is_found():
+    """A high waxbill-style chirp is found in the waxbill band, not below it."""
+    from mynatalk import band
+    rng = np.random.default_rng(3)
+    parts = []
+    for _ in range(6):
+        parts.append(0.01 * rng.standard_normal(int(0.6 * SR)))
+        parts.append(0.5 * chirp(8800, 9800, 0.15))
+    parts.append(0.01 * rng.standard_normal(int(0.6 * SR)))
+    y = np.concatenate(parts)
+    assert len(segment(y, band=band("waxbill"))) == 6
+    assert len(segment(y, band=band("common"))) < 6

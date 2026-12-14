@@ -1,6 +1,6 @@
 """Build a static, GitHub Pages-ready soundboard of discovered call types.
 
-Reads results/exemplars.json + results/exemplars/*.wav written by `analyze`,
+Reads results/<species>/exemplars.json + exemplars/*.wav written by `analyze`,
 copies the audio, and writes docs/index.html. No backend is needed: the page
 is plain HTML and JavaScript that plays the copied clips.
 
@@ -16,6 +16,8 @@ import json
 import shutil
 from collections import defaultdict
 from pathlib import Path
+
+from . import NAMES
 
 KEYS = "1234567890qwertyuiopasdfghjklzxcvbnm"
 
@@ -50,54 +52,71 @@ def _https(url: str) -> str:
     return "https:" + url if url.startswith("//") else url
 
 
-def build_site(results: str | Path, licenses, out: str | Path,
-               title: str = "Myna call types",
+def build_site(sections, data: str | Path = "data", recordings: str | Path = "recordings",
+               out: str | Path = "docs", title: str = "Hawaii bird call types",
                labels: str | Path | None = None) -> Path:
-    results, out = Path(results), Path(out)
-    manifest = json.loads((results / "exemplars.json").read_text())
-    lic = _licenses(licenses)
-    names: dict[str, str] = {}
+    """Write the soundboard.
+
+    sections: (species, results_dir) pairs, one board section each. Credits
+    come from DATA/<species>/licenses.csv and RECORDINGS/<species>/metadata.csv.
+    """
+    out = Path(out)
+    names: dict = {}
     if labels and Path(labels).exists():
         names = json.loads(Path(labels).read_text())
 
     audio_dir = out / "audio"
     if audio_dir.exists():
         shutil.rmtree(audio_dir)
-    audio_dir.mkdir(parents=True)
-
-    by_type: dict[int, list[dict]] = defaultdict(list)
-    skipped = 0
-    for m in manifest:
-        L = lic.get(m["source"], {})
-        if not license_ok(L.get("license")):
-            skipped += 1
-            continue
-        shutil.copy(results / "exemplars" / m["audio"], audio_dir / m["audio"])
-        by_type[m["cluster"]].append({
-            "audio": "audio/" + m["audio"],
-            "duration": m["duration"],
-            "source": m["source"],
-            "recordist": L.get("recordist") or "unknown",
-            "license": _https(L.get("license") or ""),
-            "url": _https(L.get("url") or ""),
-            "country": L.get("country") or L.get("location") or "",
-        })
 
     board = []
     k = 0
-    for t in sorted(by_type):
-        clips = by_type[t]
-        for c in clips:
-            c["key"] = KEYS[k] if k < len(KEYS) else ""
-            k += 1
-        board.append({"type": t, "name": names.get(str(t), ""), "clips": clips})
+    for species, results in sections:
+        results = Path(results)
+        if not (results / "exemplars.json").exists():
+            print(f"{species}: no results in {results}, skipped")
+            continue
+        manifest = json.loads((results / "exemplars.json").read_text())
+        lic = _licenses([Path(data) / species / "licenses.csv",
+                         Path(recordings) / species / "metadata.csv"])
+        (audio_dir / species).mkdir(parents=True, exist_ok=True)
 
-    data = json.dumps(board).replace("</", "<\\/")
-    page = PAGE.replace("__TITLE__", html.escape(title)).replace("__DATA__", data)
+        by_type: dict[int, list[dict]] = defaultdict(list)
+        skipped = 0
+        for m in manifest:
+            L = lic.get(m["source"], {})
+            if not license_ok(L.get("license")):
+                skipped += 1
+                continue
+            shutil.copy(results / "exemplars" / m["audio"], audio_dir / species / m["audio"])
+            by_type[m["cluster"]].append({
+                "audio": f"audio/{species}/{m['audio']}",
+                "duration": m["duration"],
+                "source": m["source"],
+                "recordist": L.get("recordist") or "unknown",
+                "license": _https(L.get("license") or ""),
+                "url": _https(L.get("url") or ""),
+                "country": L.get("country") or L.get("location") or "",
+            })
+
+        types = []
+        for t in sorted(by_type):
+            for c in by_type[t]:
+                c["key"] = KEYS[k] if k < len(KEYS) else ""
+                k += 1
+            types.append({"type": t, "id": f"{species}-{t}",
+                          "name": names.get(species, {}).get(str(t), ""),
+                          "clips": by_type[t]})
+        board.append({"species": species, "name": NAMES.get(species, species),
+                      "types": types})
+        print(f"{species}: {sum(len(t['clips']) for t in types)} clips in "
+              f"{len(types)} types; {skipped} skipped for license")
+
+    data_js = json.dumps(board).replace("</", "<\\/")
+    page = PAGE.replace("__TITLE__", html.escape(title)).replace("__DATA__", data_js)
+    out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(page)
     (out / ".nojekyll").write_text("")
-    print(f"{sum(len(b['clips']) for b in board)} clips in {len(board)} types; "
-          f"{skipped} skipped for license")
     return out / "index.html"
 
 
@@ -114,6 +133,7 @@ h1{margin:.2rem 0}
 a{color:var(--acc)}
 p.lede{color:var(--muted);max-width:42rem}
 .bar{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin:1rem 0;color:var(--muted);font-size:.9rem}
+.species{font-size:1.25rem;margin:1.8rem 0 .7rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.9rem}
 .card h2{font-size:1rem;margin:0 0 .6rem;display:flex;justify-content:space-between;gap:.5rem}
@@ -135,18 +155,18 @@ button.rec.live{background:#c62828;border-color:#c62828;color:#fff}
 .saved a{margin-right:1rem}
 </style></head><body>
 <h1>__TITLE__</h1>
-<p class="lede">These call types were found automatically by clustering recordings of common mynas in Hawaii.
+<p class="lede">These call types were found automatically by clustering recordings of birds in Hawaii: common mynas and common waxbills.
 Each pad plays one of the clips closest to the center of its cluster. Click a pad or press its key.
 A type has no name until someone has listened to it.</p>
 <div class="bar"><label><input type="checkbox" id="overlap"> Let clips overlap</label>
 <span>Esc stops all</span>
 <button id="rec" class="rec">&#9679; Record</button><span id="recstat"></span></div>
 <div id="saved" class="saved" hidden></div>
-<div class="grid" id="grid"></div>
+<div id="board"></div>
 <footer>Recordings are from <a href="https://xeno-canto.org">xeno-canto.org</a>. Each clip's recordist and license are listed under its type.</footer>
 <script>
 const BOARD = __DATA__;
-const grid = document.getElementById("grid");
+const boardEl = document.getElementById("board");
 const overlap = document.getElementById("overlap");
 const byKey = {};
 const playing = new Set();
@@ -214,38 +234,46 @@ function play(btn, a) {
   btn.classList.add("on");
 }
 
-for (const t of BOARD) {
-  const card = document.createElement("div");
-  card.className = "card";
-  card.innerHTML = `<h2>${t.name ? esc(t.name) : "Type " + t.type}<span>${t.clips.length} clip${t.clips.length > 1 ? "s" : ""}</span></h2>`;
-  const pads = document.createElement("div");
-  pads.className = "pads";
-  const credits = [];
-  t.clips.forEach((c, i) => {
-    const a = new Audio(c.audio);
-    a.preload = "auto";
-    const btn = document.createElement("button");
-    btn.className = "pad";
-    btn.title = `${c.duration.toFixed(2)} s from ${c.source}`;
-    btn.innerHTML = `<span class="k">${esc(c.key)}</span>${i + 1}<span class="p"></span>`;
-    a._btn = btn; a._bar = btn.querySelector(".p"); a._type = t.type; a._clip = c.audio;
-    a.ontimeupdate = () => { a._bar.style.width = (100 * a.currentTime / (a.duration || 1)) + "%"; };
-    a.onended = () => { playing.delete(a); btn.classList.remove("on"); a._bar.style.width = 0; };
-    btn.onclick = () => play(btn, a);
-    if (c.key) byKey[c.key] = [btn, a];
-    pads.appendChild(btn);
-    const link = c.url ? `<a href="${esc(c.url)}">${esc(c.source)}</a>` : esc(c.source);
-    const lic = c.license ? `<a href="${esc(c.license)}">license</a>` : "";
-    credits.push(`<li>${i + 1}: ${esc(c.recordist)}, ${link}${c.country ? ", " + esc(c.country) : ""}, ${lic}</li>`);
-  });
-  card.appendChild(pads);
-  const d = document.createElement("details");
-  d.innerHTML = `<summary>Credits</summary><ul>${credits.join("")}</ul>`;
-  card.appendChild(d);
-  grid.appendChild(card);
+for (const sp of BOARD) {
+  const h = document.createElement("h2");
+  h.className = "species";
+  h.textContent = sp.name;
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  boardEl.append(h, grid);
+  for (const t of sp.types) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h2>${t.name ? esc(t.name) : "Type " + t.type}<span>${t.clips.length} clip${t.clips.length > 1 ? "s" : ""}</span></h2>`;
+    const pads = document.createElement("div");
+    pads.className = "pads";
+    const credits = [];
+    t.clips.forEach((c, i) => {
+      const a = new Audio(c.audio);
+      a.preload = "auto";
+      const btn = document.createElement("button");
+      btn.className = "pad";
+      btn.title = `${c.duration.toFixed(2)} s from ${c.source}`;
+      btn.innerHTML = `<span class="k">${esc(c.key)}</span>${i + 1}<span class="p"></span>`;
+      a._btn = btn; a._bar = btn.querySelector(".p"); a._type = t.id; a._clip = c.audio;
+      a.ontimeupdate = () => { a._bar.style.width = (100 * a.currentTime / (a.duration || 1)) + "%"; };
+      a.onended = () => { playing.delete(a); btn.classList.remove("on"); a._bar.style.width = 0; };
+      btn.onclick = () => play(btn, a);
+      if (c.key) byKey[c.key] = [btn, a];
+      pads.appendChild(btn);
+      const link = c.url ? `<a href="${esc(c.url)}">${esc(c.source)}</a>` : esc(c.source);
+      const lic = c.license ? `<a href="${esc(c.license)}">license</a>` : "";
+      credits.push(`<li>${i + 1}: ${esc(c.recordist)}, ${link}${c.country ? ", " + esc(c.country) : ""}, ${lic}</li>`);
+    });
+    card.appendChild(pads);
+    const d = document.createElement("details");
+    d.innerHTML = `<summary>Credits</summary><ul>${credits.join("")}</ul>`;
+    card.appendChild(d);
+    grid.appendChild(card);
+  }
 }
 
-if (!BOARD.length) grid.innerHTML = "<p>No clips to show yet.</p>";
+if (!BOARD.length) boardEl.innerHTML = "<p>No clips to show yet.</p>";
 
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT" || e.target.tagName === "BUTTON" && e.key === " ") return;

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import SPECIES
+from . import SPECIES, band, min_dur
 from .cluster import cluster_calls, exemplars
 from .embed import embed
 from .fetch import download
@@ -26,14 +26,15 @@ def cmd_fetch(a):
 def cmd_analyze(a):
     files = sorted(p for d in a.audio for p in Path(d).rglob("*")
                    if p.suffix.lower() in AUDIO)
+    b = band(a.species)
     calls = []
     for f in files:
-        calls.extend(segment_file(f))
+        calls.extend(segment_file(f, band=b, min_dur=min_dur(a.species)))
     print(f"{len(files)} files -> {len(calls)} calls")
     if len(calls) < a.min_cluster_size * 2:
         raise SystemExit("Not enough calls to cluster; fetch more audio")
 
-    X = embed(calls, a.embedder)
+    X = embed(calls, a.embedder, band=b)
     labels = cluster_calls(X, a.min_cluster_size)
     out = Path(a.out)
     (out / "exemplars").mkdir(parents=True, exist_ok=True)
@@ -62,7 +63,7 @@ def cmd_analyze(a):
 def cmd_add(a):
     from .contrib import add_recording
     print(add_recording(a.file, a.recordist, a.location, a.license, a.date,
-                        a.kind, a.cues, a.notes, a.dir))
+                        a.kind, a.cues, a.notes, Path(a.dir) / a.species))
 
 
 def cmd_plan(a):
@@ -76,7 +77,8 @@ def cmd_plan(a):
 
 def cmd_site(a):
     from .site import build_site
-    print(build_site(a.results, a.licenses, a.out, a.title, a.labels))
+    sections = [(sp, Path(a.results) / sp) for sp in a.species]
+    print(build_site(sections, a.data, a.recordings, a.out, a.title, a.labels))
 
 
 def main(argv=None):
@@ -92,13 +94,16 @@ def main(argv=None):
 
     an = sub.add_parser("analyze", help="segment, embed, cluster")
     an.add_argument("audio", nargs="+", help="one or more folders of audio")
-    an.add_argument("--out", default="results")
+    an.add_argument("--species", choices=SPECIES, default="common",
+                    help="sets the frequency band and shortest call length")
+    an.add_argument("--out", default="results/common")
     an.add_argument("--embedder", default="mel")
     an.add_argument("--min-cluster-size", type=int, default=8)
     an.set_defaults(fn=cmd_analyze)
 
     ad = sub.add_parser("add", help="add your own recording to recordings/")
     ad.add_argument("file")
+    ad.add_argument("--species", choices=SPECIES, default="common")
     ad.add_argument("--recordist", required=True)
     ad.add_argument("--location", required=True, help='e.g. "Kaneohe, Oahu, Hawaii"')
     ad.add_argument("--license", default="cc-by",
@@ -119,13 +124,15 @@ def main(argv=None):
     pl.set_defaults(fn=cmd_plan)
 
     s = sub.add_parser("site", help="build a static page for GitHub Pages")
+    s.add_argument("--species", nargs="+", choices=SPECIES, default=["common", "waxbill"],
+                   help="one section per species, read from RESULTS/<species>")
     s.add_argument("--results", default="results")
-    s.add_argument("--licenses", nargs="+",
-                   default=["data/common/licenses.csv", "recordings/metadata.csv"])
+    s.add_argument("--data", default="data", help="Xeno-canto downloads, DATA/<species>")
+    s.add_argument("--recordings", default="recordings", help="our own, RECORDINGS/<species>")
     s.add_argument("--out", default="docs")
-    s.add_argument("--title", default="Hawaii myna call types")
+    s.add_argument("--title", default="Hawaii bird call types")
     s.add_argument("--labels", default="labels.json",
-                   help='optional JSON naming types, e.g. {"0": "alarm"}')
+                   help='optional JSON naming types, e.g. {"common": {"0": "alarm"}}')
     s.set_defaults(fn=cmd_site)
 
     a = p.parse_args(argv)
